@@ -294,7 +294,11 @@ dialog::backdrop{background:rgba(10,15,20,.5)}
     }
     return { owner: '', repo: '' };
   }
-  const cfg = Object.assign({ name: '', owner: defaultRepo().owner, repo: defaultRepo().repo, branch: 'main', path: 'data.json', token: '' }, store.get('cfg', {}));
+  // The parts data lives in its own private repository, separate from this page.
+const DATA_REPO = { owner: 'dennisw1982', repo: 'Antunes-Service-Truck-Stock-Data', branch: 'main', path: 'data.json' };
+const savedCfg = store.get('cfg', {});
+if (!savedCfg.repo || savedCfg.repo === defaultRepo().repo) { savedCfg.owner = DATA_REPO.owner; savedCfg.repo = DATA_REPO.repo; }
+const cfg = Object.assign({ name: '', owner: DATA_REPO.owner, repo: DATA_REPO.repo, branch: DATA_REPO.branch, path: DATA_REPO.path, token: '' }, savedCfg);
   const canSave = () => !!(cfg.token && cfg.owner && cfg.repo);
 
   // ---------- Data ----------
@@ -379,9 +383,7 @@ dialog::backdrop{background:rgba(10,15,20,.5)}
       else { const raw = await fetch(j.download_url, { headers: headers(), cache: 'no-store' }); text = await raw.text(); }
       return { data: JSON.parse(text), sha: j.sha };
     }
-    const r = await fetch(cfg.path + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('Couldn’t load ' + cfg.path + ' next to this page.');
-    return { data: await r.json(), sha: null };
+    throw new Error('The parts data is in a private repository. Open Settings and add your GitHub token to load it.');
   }
 
   async function load(quiet) {
@@ -637,7 +639,8 @@ dialog::backdrop{background:rgba(10,15,20,.5)}
   let CATALOG = null, catLoading = null;
   function loadCatalog() {
     if (CATALOG || catLoading) return catLoading;
-    catLoading = fetch('catalog.json', { cache: 'force-cache' }).then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((c) => { CATALOG = c; suggest(); updatePartInfo(); });
+    const catUrl = 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo) + '/contents/catalog.json?ref=' + encodeURIComponent(cfg.branch);
+catLoading = (canSave() ? fetch(catUrl, { headers: Object.assign(headers(), { Accept: 'application/vnd.github.raw+json' }) }) : Promise.resolve({ ok: false })).then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((c) => { CATALOG = c; suggest(); updatePartInfo(); });
     return catLoading;
   }
   const catDesc = (pn) => CATALOG && CATALOG[pn] ? CATALOG[pn][0] : '';
@@ -766,7 +769,7 @@ dialog::backdrop{background:rgba(10,15,20,.5)}
   function readForm() { return { name: $('sName').value.trim(), owner: $('sOwner').value.trim(), repo: $('sRepo').value.trim(), branch: $('sBranch').value.trim() || 'main', path: $('sPath').value.trim() || 'data.json', token: $('sToken').value.trim() }; }
   $('openSettings').addEventListener('click', () => openSettings());
   $('sClose').addEventListener('click', closeSettings);
-  $('sSave').addEventListener('click', () => { Object.assign(cfg, readForm()); store.set('cfg', cfg); closeSettings(); load(); });
+  $('sSave').addEventListener('click', () => { Object.assign(cfg, readForm()); store.set('cfg', cfg); CATALOG = null; catLoading = null; closeSettings(); load(); });
   $('sForget').addEventListener('click', () => { $('sToken').value = ''; cfg.token = ''; store.set('cfg', cfg); $('sMsg').textContent = 'Token removed from this browser.'; $('sMsg').className = 'msg okm'; renderSync(); });
   $('sTest').addEventListener('click', async () => {
     const f = readForm(); const m = $('sMsg'); m.className = 'msg'; m.textContent = 'Checking…';
@@ -783,7 +786,8 @@ dialog::backdrop{background:rgba(10,15,20,.5)}
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !S.pending.length && !S.busy) load(true); });
 
   render();
-  load();
+if (!canSave()) openSettings('Add your GitHub token to load the parts data.');
+load();
 })();
 </script>
 </body>
