@@ -385,7 +385,12 @@ if (tokenProblem(cfg.token)) cfg.token = '';
       else { const raw = await fetch(j.download_url, { headers: headers(), cache: 'no-store' }); text = await raw.text(); }
       return { data: JSON.parse(text), sha: j.sha };
     }
-    throw new Error('The parts data is in a private repository. Open Settings and add your GitHub token to load it.');
+    // No token: read the public data repo directly (view only).
+const pub = 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo) + '/contents/' + cfg.path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(cfg.branch);
+let r = await fetch(pub, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+if (r.status === 403 || r.status === 429) r = await fetch('https://raw.githubusercontent.com/' + cfg.owner + '/' + cfg.repo + '/' + cfg.branch + '/' + cfg.path + '?t=' + Date.now(), { cache: 'no-store' });
+if (!r.ok) throw new Error(r.status === 404 ? 'Couldn’t find ' + cfg.path + ' in ' + cfg.owner + '/' + cfg.repo + '. Check Settings.' : 'GitHub answered ' + r.status + '.');
+return { data: await r.json(), sha: null };
   }
 
   async function load(quiet) {
@@ -642,7 +647,7 @@ if (tokenProblem(cfg.token)) cfg.token = '';
   function loadCatalog() {
     if (CATALOG || catLoading) return catLoading;
     const catUrl = 'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo) + '/contents/catalog.json?ref=' + encodeURIComponent(cfg.branch);
-catLoading = (canSave() ? fetch(catUrl, { headers: Object.assign(headers(), { Accept: 'application/vnd.github.raw+json' }) }) : Promise.resolve({ ok: false })).then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((c) => { CATALOG = c; suggest(); updatePartInfo(); });
+catLoading = fetch(canSave() ? catUrl : 'https://raw.githubusercontent.com/' + cfg.owner + '/' + cfg.repo + '/' + cfg.branch + '/catalog.json', canSave() ? { headers: Object.assign(headers(), { Accept: 'application/vnd.github.raw+json' }) } : {}).then((r) => r.ok ? r.json() : {}).catch(() => ({})).then((c) => { CATALOG = c; suggest(); updatePartInfo(); });
     return catLoading;
   }
   const catDesc = (pn) => CATALOG && CATALOG[pn] ? CATALOG[pn][0] : '';
@@ -788,7 +793,6 @@ catLoading = (canSave() ? fetch(catUrl, { headers: Object.assign(headers(), { Ac
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !S.pending.length && !S.busy) load(true); });
 
   render();
-if (!canSave()) openSettings('Add your GitHub token to load the parts data.');
 load();
 })();
 </script>
