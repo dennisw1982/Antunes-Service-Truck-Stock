@@ -299,6 +299,8 @@ const DATA_REPO = { owner: 'dennisw1982', repo: 'Antunes-Service-Truck-Stock-Dat
 const savedCfg = store.get('cfg', {});
 if (!savedCfg.repo || savedCfg.repo === defaultRepo().repo) { savedCfg.owner = DATA_REPO.owner; savedCfg.repo = DATA_REPO.repo; }
 const cfg = Object.assign({ name: '', owner: DATA_REPO.owner, repo: DATA_REPO.repo, branch: DATA_REPO.branch, path: DATA_REPO.path, token: '' }, savedCfg);
+const tokenProblem = (tk) => !tk ? '' : !/^[A-Za-z0-9_]+$/.test(tk) || tk.length < 40 ? 'That isn’t the whole token. A GitHub token is one long string (about 90 letters, numbers and underscores) starting with github_pat_. Copy it with the copy button next to it on GitHub’s token page, then paste it here.' : '';
+if (tokenProblem(cfg.token)) cfg.token = '';
   const canSave = () => !!(cfg.token && cfg.owner && cfg.repo);
 
   // ---------- Data ----------
@@ -766,13 +768,13 @@ catLoading = (canSave() ? fetch(catUrl, { headers: Object.assign(headers(), { Ac
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   }
   const closeSettings = () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); };
-  function readForm() { return { name: $('sName').value.trim(), owner: $('sOwner').value.trim(), repo: $('sRepo').value.trim(), branch: $('sBranch').value.trim() || 'main', path: $('sPath').value.trim() || 'data.json', token: $('sToken').value.trim() }; }
+  function readForm() { return { name: $('sName').value.trim(), owner: $('sOwner').value.trim(), repo: $('sRepo').value.trim(), branch: $('sBranch').value.trim() || 'main', path: $('sPath').value.trim() || 'data.json', token: $('sToken').value.replace(/\s/g, '') }; }
   $('openSettings').addEventListener('click', () => openSettings());
   $('sClose').addEventListener('click', closeSettings);
-  $('sSave').addEventListener('click', () => { Object.assign(cfg, readForm()); store.set('cfg', cfg); CATALOG = null; catLoading = null; closeSettings(); load(); });
+  $('sSave').addEventListener('click', () => { const f0 = readForm(); const tp = tokenProblem(f0.token); if (tp) { $('sMsg').textContent = tp; $('sMsg').className = 'msg err'; return; } Object.assign(cfg, f0); store.set('cfg', cfg); CATALOG = null; catLoading = null; closeSettings(); load(); });
   $('sForget').addEventListener('click', () => { $('sToken').value = ''; cfg.token = ''; store.set('cfg', cfg); $('sMsg').textContent = 'Token removed from this browser.'; $('sMsg').className = 'msg okm'; renderSync(); });
   $('sTest').addEventListener('click', async () => {
-    const f = readForm(); const m = $('sMsg'); m.className = 'msg'; m.textContent = 'Checking…';
+    const f = readForm(); const m = $('sMsg'); const tp = tokenProblem(f.token) || (f.token ? '' : 'Paste your GitHub token first.'); if (tp) { m.textContent = tp; m.className = 'msg err'; return; } m.className = 'msg'; m.textContent = 'Checking…';
     try {
       const r = await fetch('https://api.github.com/repos/' + encodeURIComponent(f.owner) + '/' + encodeURIComponent(f.repo), { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + f.token } });
       if (!r.ok) throw new Error(r.status === 401 ? 'The token was refused.' : r.status === 404 ? 'Repository not found, or the token can’t see it.' : 'GitHub answered ' + r.status + '.');
